@@ -83,7 +83,7 @@ print(json.dumps({
   "name": os.environ["TITLE"],
   "body": os.environ["BODY"],
   "draft": False,
-  "prerelease": os.environ["PRE"] == "True",
+  "prerelease": os.environ["PRE"].lower() in ("true", "1", "yes"),
 }))
 PY
 )"
@@ -101,7 +101,7 @@ import json, os
 print(json.dumps({
   "name": os.environ["TITLE"],
   "body": os.environ["BODY"],
-  "prerelease": os.environ["PRE"] == "True",
+  "prerelease": os.environ["PRE"].lower() in ("true", "1", "yes"),
 }))
 PY
 )"
