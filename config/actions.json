@@ -1,0 +1,31 @@
+{
+  "$schema": "./actions.schema.json",
+  "version": 1,
+  "description": "可插拔构建动作注册表。新增脚本后在此登记，即可被 workflow_dispatch / repository_dispatch 调用。",
+  "actions": {
+    "hello": {
+      "title": "Hello (smoke test)",
+      "script": "scripts/actions/hello.sh",
+      "runner": "ubuntu-latest",
+      "description": "空跑验证桥接与 Codeberg Release 流程"
+    },
+    "web": {
+      "title": "zhw-web",
+      "script": "scripts/actions/web.sh",
+      "runner": "ubuntu-latest",
+      "description": "构建 H5/Web 并上传 GitHub Release 产物"
+    },
+    "mini-app": {
+      "title": "zhw-mini-app",
+      "script": "scripts/actions/mini-app.sh",
+      "runner": "ubuntu-latest",
+      "description": "构建小程序（默认 mp-alipay）"
+    },
+    "customer-service": {
+      "title": "zhw-customer-service (Linux)",
+      "script": "scripts/actions/customer-service.sh",
+      "runner": "ubuntu-latest",
+      "description": "构建客服端 Tauri Linux 包；多平台可后续加 matrix workflow"
+    }
+  }
+}

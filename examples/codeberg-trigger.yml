@@ -1,0 +1,77 @@
+# 复制到任意 Codeberg 仓库：.forgejo/workflows/trigger-gh-bridge.yml
+# 填 Secrets 后即可触发 GitHub 桥接构建
+#
+# Codeberg 仓库 Secrets（Settings → Actions → Secrets）：
+#   GH_BRIDGE_TOKEN   GitHub PAT，权限：目标桥接仓 contents:read + actions:write
+#                     （或 classic: repo + workflow）
+#   GH_BRIDGE_OWNER   例如 your-gh-user
+#   GH_BRIDGE_REPO    例如 codeberg-gh-ci-bridge
+#
+# 可选：若桥接仓用 secret_key 区分项目，与 GitHub 上 CODEBERG_TOKEN_<KEY> 对应
+#   BRIDGE_SECRET_KEY
+
+name: Trigger GitHub Bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: hello | web | mini-app | customer-service
+        required: true
+        default: hello
+      source_ref:
+        description: 分支或 tag
+        required: true
+        default: main
+  push:
+    tags:
+      - "bridge-*"
+
+jobs:
+  dispatch:
+    runs-on: codeberg-tiny
+    steps:
+      - name: repository_dispatch → GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GH_BRIDGE_TOKEN }}
+          GH_OWNER: ${{ secrets.GH_BRIDGE_OWNER }}
+          GH_REPO: ${{ secrets.GH_BRIDGE_REPO }}
+          SECRET_KEY: ${{ secrets.BRIDGE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo "missing GH_BRIDGE_TOKEN"; exit 1; }
+          test -n "${GH_OWNER:-}" || { echo "missing GH_BRIDGE_OWNER"; exit 1; }
+          test -n "${GH_REPO:-}" || { echo "missing GH_BRIDGE_REPO"; exit 1; }
+
+          ACTION="${{ github.event.inputs.action || 'hello' }}"
+          REF="${{ github.event.inputs.source_ref || github.ref_name }}"
+          # 当前 Codeberg 仓
+          OWNER="${{ github.repository_owner }}"
+          REPO="${{ github.event.repository.name }}"
+
+          BODY=$(cat <<EOF
+          {
+            "event_type": "codeberg-build",
+            "client_payload": {
+              "action": "${ACTION}",
+              "codeberg_host": "codeberg.org",
+              "codeberg_owner": "${OWNER}",
+              "codeberg_repo": "${REPO}",
+              "source_ref": "${REF}",
+              "secret_key": "${SECRET_KEY:-}",
+              "prerelease": false
+            }
+          }
+          EOF
+          )
+          # 去掉 BODY 里因 heredoc 产生的前导空格（简单压缩）
+          BODY="$(echo "$BODY" | python3 -c 'import sys,json; print(json.dumps(json.load(sys.stdin)))' 2>/dev/null || echo "$BODY")"
+
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/dispatches" \
+            -d "$BODY"
+          echo "dispatched codeberg-build action=${ACTION} for ${OWNER}/${REPO}@${REF}"

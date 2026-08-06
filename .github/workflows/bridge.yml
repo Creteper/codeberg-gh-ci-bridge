@@ -1,0 +1,204 @@
+# 统一入口：任意 Codeberg 项目通过 repository_dispatch / 手动触发
+# 新增 action：scripts/actions/<name>.sh + config/actions.json + 下方 inputs.options
+name: Codeberg Bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 构建动作（见 config/actions.json）
+        required: true
+        type: choice
+        options:
+          - hello
+          - web
+          - mini-app
+          - customer-service
+      codeberg_host:
+        description: Codeberg/Forgejo 主机名
+        required: true
+        default: codeberg.org
+        type: string
+      codeberg_owner:
+        description: Codeberg 用户或组织
+        required: true
+        type: string
+      codeberg_repo:
+        description: Codeberg 仓库名
+        required: true
+        type: string
+      source_ref:
+        description: 分支或 tag
+        required: true
+        default: main
+        type: string
+      version:
+        description: 版本号（可选，部分 action 会自读 package.json）
+        required: false
+        type: string
+      secret_key:
+        description: 使用 Secrets 中的 CODEBERG_TOKEN_<SECRET_KEY>（空则用 CODEBERG_TOKEN）
+        required: false
+        type: string
+      release_tag:
+        description: 覆盖 GitHub/Codeberg Release tag（可选）
+        required: false
+        type: string
+      prerelease:
+        description: 标记 prerelease
+        required: false
+        type: boolean
+        default: false
+      extra_args:
+        description: 传给 action 的额外参数（可选）
+        required: false
+        type: string
+
+  repository_dispatch:
+    types: [codeberg-build]
+
+concurrency:
+  group: bridge-${{ github.event.client_payload.codeberg_repo || inputs.codeberg_repo }}-${{ github.event.client_payload.action || inputs.action }}-${{ github.event.client_payload.source_ref || inputs.source_ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: ${{ github.event.client_payload.action || inputs.action }} → Codeberg Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Checkout bridge
+        uses: actions/checkout@v4
+
+      - name: Resolve inputs
+        id: ctx
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            ACTION='${{ github.event.client_payload.action }}'
+            HOST='${{ github.event.client_payload.codeberg_host }}'
+            OWNER='${{ github.event.client_payload.codeberg_owner }}'
+            REPO='${{ github.event.client_payload.codeberg_repo }}'
+            REF='${{ github.event.client_payload.source_ref }}'
+            VER='${{ github.event.client_payload.version }}'
+            SKEY='${{ github.event.client_payload.secret_key }}'
+            RTAG='${{ github.event.client_payload.release_tag }}'
+            PRE='${{ github.event.client_payload.prerelease }}'
+            EXTRA='${{ github.event.client_payload.extra_args }}'
+          else
+            ACTION='${{ inputs.action }}'
+            HOST='${{ inputs.codeberg_host }}'
+            OWNER='${{ inputs.codeberg_owner }}'
+            REPO='${{ inputs.codeberg_repo }}'
+            REF='${{ inputs.source_ref }}'
+            VER='${{ inputs.version }}'
+            SKEY='${{ inputs.secret_key }}'
+            RTAG='${{ inputs.release_tag }}'
+            PRE='${{ inputs.prerelease }}'
+            EXTRA='${{ inputs.extra_args }}'
+          fi
+          HOST="${HOST:-codeberg.org}"
+          REF="${REF:-main}"
+          PRE="${PRE:-false}"
+          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
+          echo "codeberg_host=$HOST" >> "$GITHUB_OUTPUT"
+          echo "codeberg_owner=$OWNER" >> "$GITHUB_OUTPUT"
+          echo "codeberg_repo=$REPO" >> "$GITHUB_OUTPUT"
+          echo "source_ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "secret_key=$SKEY" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RTAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "extra_args=$EXTRA" >> "$GITHUB_OUTPUT"
+          test -n "$ACTION" || { echo "action required"; exit 1; }
+          test -n "$OWNER" || { echo "codeberg_owner required"; exit 1; }
+          test -n "$REPO" || { echo "codeberg_repo required"; exit 1; }
+
+      - name: Resolve Codeberg token into env file
+        id: token
+        env:
+          SECRET_KEY: ${{ steps.ctx.outputs.secret_key }}
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          # 按项目追加：在 GitHub Secrets 配置 CODEBERG_TOKEN_<KEY>
+          CODEBERG_TOKEN_OVERTHEMOUNTAIN_ZHW_FRONT_REWRITE: ${{ secrets.CODEBERG_TOKEN_OVERTHEMOUNTAIN_ZHW_FRONT_REWRITE }}
+        run: |
+          set -euo pipefail
+          KEY="$(echo "${SECRET_KEY:-}" | tr '[:lower:]-' '[:upper:]_')"
+          TOKEN=""
+          if [ -n "$KEY" ]; then
+            VAR="CODEBERG_TOKEN_${KEY}"
+            TOKEN="${!VAR:-}"
+          fi
+          if [ -z "$TOKEN" ]; then
+            TOKEN="${CODEBERG_TOKEN:-}"
+          fi
+          if [ -z "$TOKEN" ]; then
+            echo "No Codeberg token. Set CODEBERG_TOKEN or CODEBERG_TOKEN_<SECRET_KEY>."
+            exit 1
+          fi
+          # 不打印 token
+          echo "token_present=true" >> "$GITHUB_OUTPUT"
+          echo "CODEBERG_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Setup tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends jq curl git ca-certificates python3 tar
+          corepack enable || true
+          corepack prepare pnpm@11.11.0 --activate || true
+
+      - name: Run action script
+        id: build
+        env:
+          ACTION: ${{ steps.ctx.outputs.action }}
+          CODEBERG_HOST: ${{ steps.ctx.outputs.codeberg_host }}
+          CODEBERG_OWNER: ${{ steps.ctx.outputs.codeberg_owner }}
+          CODEBERG_REPO: ${{ steps.ctx.outputs.codeberg_repo }}
+          SOURCE_REF: ${{ steps.ctx.outputs.source_ref }}
+          VERSION: ${{ steps.ctx.outputs.version }}
+          CODEBERG_SECRET_KEY: ${{ steps.ctx.outputs.secret_key }}
+          EXTRA_ARGS: ${{ steps.ctx.outputs.extra_args }}
+          GH_RELEASE_TAG: ${{ steps.ctx.outputs.release_tag }}
+          RELEASE_PRERELEASE: ${{ steps.ctx.outputs.prerelease }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x scripts/**/*.sh scripts/actions/*.sh 2>/dev/null || true
+          bash scripts/run-action.sh
+
+      - name: Publish Codeberg release (links to GitHub)
+        env:
+          ACTION: ${{ steps.ctx.outputs.action }}
+          CODEBERG_HOST: ${{ steps.ctx.outputs.codeberg_host }}
+          CODEBERG_OWNER: ${{ steps.ctx.outputs.codeberg_owner }}
+          CODEBERG_REPO: ${{ steps.ctx.outputs.codeberg_repo }}
+          SOURCE_REF: ${{ steps.ctx.outputs.source_ref }}
+          VERSION: ${{ steps.ctx.outputs.version }}
+          CODEBERG_SECRET_KEY: ${{ steps.ctx.outputs.secret_key }}
+          RELEASE_PRERELEASE: ${{ steps.ctx.outputs.prerelease }}
+          # Release tag 与 GitHub 对齐
+          RELEASE_TAG: ${{ steps.ctx.outputs.release_tag }}
+          FETCH_CHANGELOG: ${{ steps.ctx.outputs.action == 'customer-service' && 'true' || 'false' }}
+          CHANGELOG_PATH: zhw-customer-service/public/update.md
+        run: |
+          set -euo pipefail
+          ARTIFACTS="${GITHUB_WORKSPACE}/artifacts"
+          if [ -z "${RELEASE_TAG:-}" ] && [ -f "$ARTIFACTS/.gh-release-tag" ]; then
+            RELEASE_TAG="$(cat "$ARTIFACTS/.gh-release-tag")"
+          fi
+          if [ -z "${RELEASE_TAG:-}" ]; then
+            RELEASE_TAG="bridge-${ACTION}-$(date -u +%Y%m%d%H%M%S)"
+          fi
+          if [ -z "${VERSION:-}" ] && [ -f "$ARTIFACTS/.gh-release-tag" ]; then
+            VERSION="${VERSION:-}"
+          fi
+          export RELEASE_TAG
+          # 若 action 已设置 VERSION/SOURCE_SHA 在 env 文件
+          if [ -f "$ARTIFACTS/.meta.env" ]; then set -a; source "$ARTIFACTS/.meta.env"; set +a; fi
+          bash scripts/publish-codeberg-release.sh
