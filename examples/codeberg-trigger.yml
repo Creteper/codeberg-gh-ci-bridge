@@ -4,8 +4,8 @@
 # Codeberg 仓库 Secrets（Settings → Actions → Secrets）：
 #   GH_BRIDGE_TOKEN   GitHub PAT，权限：目标桥接仓 contents:read + actions:write
 #                     （或 classic: repo + workflow）
-#   GH_BRIDGE_OWNER   例如 your-gh-user
-#   GH_BRIDGE_REPO    例如 codeberg-gh-ci-bridge
+#   GH_BRIDGE_OWNER   Creteper
+#   GH_BRIDGE_REPO    codeberg-gh-ci-bridge
 #
 # 可选：若桥接仓用 secret_key 区分项目，与 GitHub 上 CODEBERG_TOKEN_<KEY> 对应
 #   BRIDGE_SECRET_KEY

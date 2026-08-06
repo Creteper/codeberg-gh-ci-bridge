@@ -1,8 +1,12 @@
 # codeberg-gh-ci-bridge
 
+**仓库：** https://github.com/Creteper/codeberg-gh-ci-bridge  
+
 **Codeberg 业务仓 → GitHub Actions 构建 → 回写 Codeberg Release（下载链指向 GitHub）** 的共享桥接仓库。
 
 多个 Codeberg 项目只要配置 token / 触发参数即可复用，无需各自维护一套交叉编译环境。
+
+> 配置步骤（Creteper）：见 [docs/SETUP-Creteper.md](docs/SETUP-Creteper.md)
 
 ## 架构
 
