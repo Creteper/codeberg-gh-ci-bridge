@@ -120,13 +120,15 @@ jobs:
           test -n "$OWNER" || { echo "codeberg_owner required"; exit 1; }
           test -n "$REPO" || { echo "codeberg_repo required"; exit 1; }
 
+      # GitHub 无法动态 secrets[name]，新项目 token 请加到下方 env，并在 docs/secrets.md 登记
       - name: Resolve Codeberg token into env file
         id: token
         env:
           SECRET_KEY: ${{ steps.ctx.outputs.secret_key }}
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
-          # 按项目追加：在 GitHub Secrets 配置 CODEBERG_TOKEN_<KEY>
           CODEBERG_TOKEN_OVERTHEMOUNTAIN_ZHW_FRONT_REWRITE: ${{ secrets.CODEBERG_TOKEN_OVERTHEMOUNTAIN_ZHW_FRONT_REWRITE }}
+          CODEBERG_TOKEN_PROJ_A: ${{ secrets.CODEBERG_TOKEN_PROJ_A }}
+          CODEBERG_TOKEN_PROJ_B: ${{ secrets.CODEBERG_TOKEN_PROJ_B }}
         run: |
           set -euo pipefail
           KEY="$(echo "${SECRET_KEY:-}" | tr '[:lower:]-' '[:upper:]_')"
@@ -139,10 +141,9 @@ jobs:
             TOKEN="${CODEBERG_TOKEN:-}"
           fi
           if [ -z "$TOKEN" ]; then
-            echo "No Codeberg token. Set CODEBERG_TOKEN or CODEBERG_TOKEN_<SECRET_KEY>."
+            echo "No Codeberg token. Set CODEBERG_TOKEN or CODEBERG_TOKEN_<SECRET_KEY> (and wire it in bridge.yml env)."
             exit 1
           fi
-          # 不打印 token
           echo "token_present=true" >> "$GITHUB_OUTPUT"
           echo "CODEBERG_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 

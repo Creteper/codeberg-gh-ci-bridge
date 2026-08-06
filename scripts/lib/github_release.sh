@@ -28,30 +28,18 @@ github_create_release_with_assets() {
 
   log "GitHub release ${repo} tag=${tag}"
 
-  # 若 tag 不存在，由 soft 创建 release 时带 target_commitish
   local payload
-  payload="$(python3 - <<PY
-import json, os
-print(json.dumps({
-  "tag_name": os.environ["TAG"],
-  "name": os.environ["TITLE"],
-  "body": os.environ["BODY"],
-  "draft": False,
-  "prerelease": os.environ.get("PRE", "false").lower() == "true",
-  "target_commitish": os.environ.get("TARGET", "main"),
-}))
-PY
-)" 
-  # fix env pass
   payload="$(TAG="$tag" TITLE="$title" BODY="$body" PRE="${GH_RELEASE_PRERELEASE:-false}" TARGET="${GITHUB_SHA:-main}" python3 - <<'PY'
 import json, os
+target = os.environ.get("TARGET") or "main"
+# API 要 branch 名或完整 sha；workflow 里 GITHUB_SHA 是 40 位
 print(json.dumps({
   "tag_name": os.environ["TAG"],
   "name": os.environ["TITLE"],
   "body": os.environ["BODY"],
   "draft": False,
   "prerelease": os.environ.get("PRE", "false").lower() in ("true", "1", "yes"),
-  "target_commitish": os.environ.get("TARGET", "main")[:40] if os.environ.get("TARGET") else "main",
+  "target_commitish": target,
 }))
 PY
 )"
